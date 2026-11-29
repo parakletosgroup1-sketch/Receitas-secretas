@@ -1,0 +1,12 @@
+# Atualiza os dados da Meta e confere os alertas a cada 10 minutos, mesmo com a dashboard fechada.
+name: Atualiza Meta e alertas
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: curl -sS --max-time 90 https://receitas-secretas-phi.vercel.app/api/meta-sync || true
