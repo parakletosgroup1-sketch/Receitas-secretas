@@ -3,6 +3,7 @@
 //   POST {sub,device} -> guarda a inscrição
 //   POST {sub,test:1} -> manda uma notificação de teste só para esse aparelho
 //   POST {sub,off:1}  -> remove a inscrição
+//   POST {cfg:{cpaMax}} -> teto de CPA para o alerta (0 desliga)
 const admin = require('firebase-admin');
 if (!admin.apps.length) {
   const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
@@ -18,10 +19,18 @@ module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.status(204).end();
   try {
-    if (req.method === 'GET') return res.json({ key: (await keys(db)).publicKey });
+    if (req.method === 'GET') {
+      const cfg = (await db.doc('push_config/alerts').get()).data() || {};
+      return res.json({ key: (await keys(db)).publicKey, cpaMax: Number(cfg.cpaMax) || 0 });
+    }
     if (req.method !== 'POST') return res.status(405).json({ erro: 'método' });
 
     const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    if (b.cfg) {
+      const v = Math.max(0, Math.min(1000, Number(b.cfg.cpaMax) || 0));
+      await db.doc('push_config/alerts').set({ cpaMax: v, updatedAt: Date.now() }, { merge: true });
+      return res.json({ ok: true, cpaMax: v });
+    }
     const sub = b.sub || {};
     const ok = typeof sub.endpoint === 'string' && /^https:\/\//.test(sub.endpoint) && sub.endpoint.length < 1000 &&
       sub.keys && typeof sub.keys.p256dh === 'string' && typeof sub.keys.auth === 'string';
