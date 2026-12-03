@@ -17,7 +17,7 @@ const push = require('./_push'); // notificação de venda aprovada no celular
 // 2) senão, pelo id do checkout (preencha conforme for criando checkouts);
 // 3) senão, pelo nome do checkout/produto;
 // 4) se nada bater, cai na LP original.
-const PRODUCTS = ['lp-receitas', 'receitinhas-nanna', 'gostosuras-nanna'];
+const PRODUCTS = ['lp-receitas', 'receitinhas-nanna', 'gostosuras-nanna', 'receitinhas-livres'];
 const CHECKOUTS = {
   '6ae18a5c00e69ea828e7eb71': 'receitinhas-nanna', // +365 Receitinhas da Nanna — Premium com Cardápio (R$ 18)
   '6ae189ec00e69ea828e7e3c1': 'receitinhas-nanna', // Receitinhas da Nanna — +365 Receitas para Bebês (R$ 10)
@@ -25,6 +25,8 @@ const CHECKOUTS = {
   '6ada6e941ecf58111b4bc012': 'lp-receitas',       // 500 Receitas Secretas da Chef Nanna Azuos — Edição Premium (R$ 18)
   '6b0241bff6f34fd109a8f00e': 'gostosuras-nanna',  // Gostosuras da Chef Nanna — Completo (R$ 18)
   '6b02426d89843186c063b7c7': 'gostosuras-nanna',  // Gostosuras da Chef Nanna — Essencial (R$ 10)
+  '6b10cedaa3f9e70cf1ef9dda': 'receitinhas-livres', // 100 Receitinhas Livres — Plano Básico (R$ 10)
+  '6b10cefbefa4e9de0baac086': 'receitinhas-livres', // 100 Receitinhas Livres — Plano Completo (R$ 18)
 };
 // Atenção: os dois produtos têm "Nanna" no nome, então o nome só serve de reserva e usa palavras exclusivas.
 const BY_NAME = [
