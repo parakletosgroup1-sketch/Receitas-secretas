@@ -48,7 +48,8 @@ async function adMap(unknownIds) {
   const ref = db.doc('meta_sync/admap'); const snap = await ref.get(); const map = snap.exists ? snap.get('map') || {} : {};
   const missing = unknownIds.filter(id => !map[id]);
   const last = snap.exists ? snap.get('scannedAt') || 0 : 0;
-  if (missing.length && Date.now() - last > 30 * 6e4) {
+  // relê quando aparece anúncio novo (no máx. a cada 30 min) e, de 2 em 2 horas, atualiza tudo (anúncio que mudou de site/oferta)
+  if ((missing.length && Date.now() - last > 30 * 6e4) || Date.now() - last > 2 * 36e5) {
     const since = new Date(Date.now() - 3 * 864e5);
     const [ss, vs] = await Promise.all([
       db.collection('lp_sessions').where('lastActivity', '>=', since).select('product', 'utm_content').get(),
