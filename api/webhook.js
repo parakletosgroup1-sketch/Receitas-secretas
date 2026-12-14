@@ -17,7 +17,7 @@ const push = require('./_push'); // notificação de venda aprovada no celular
 // 2) senão, pelo id do checkout (preencha conforme for criando checkouts);
 // 3) senão, pelo nome do checkout/produto;
 // 4) se nada bater, cai na LP original.
-const PRODUCTS = ['lp-receitas', 'receitinhas-nanna', 'gostosuras-nanna', 'receitinhas-livres'];
+const PRODUCTS = ['lp-receitas', 'receitinhas-nanna', 'gostosuras-nanna', 'receitinhas-livres', 'proteicos-a-z'];
 const CHECKOUTS = {
   '6ae18a5c00e69ea828e7eb71': 'receitinhas-nanna', // +365 Receitinhas da Nanna — Premium com Cardápio (R$ 18)
   '6ae189ec00e69ea828e7e3c1': 'receitinhas-nanna', // Receitinhas da Nanna — +365 Receitas para Bebês (R$ 10)
@@ -27,14 +27,18 @@ const CHECKOUTS = {
   '6b02426d89843186c063b7c7': 'gostosuras-nanna',  // Gostosuras da Chef Nanna — Essencial (R$ 10)
   '6b10cedaa3f9e70cf1ef9dda': 'receitinhas-livres', // 100 Receitinhas Livres — Plano Básico (R$ 10)
   '6b10cefbefa4e9de0baac086': 'receitinhas-livres', // 100 Receitinhas Livres — Plano Completo (R$ 18)
+  '6b1cf87d5cbcc60905078bff': 'proteicos-a-z',      // Proteicos de A a Z — Plano Básico (R$ 10)
+  '6b1cf8495b68729a0c34d39f': 'proteicos-a-z',      // Proteicos de A a Z — Plano Completo (R$ 18)
+  '6b1d00fc7f7f6397447ab85d': 'proteicos-a-z',      // Upgrade para o Plano Completo — Proteicos de A a Z (R$ 7,90)
 };
 // Atenção: os dois produtos têm "Nanna" no nome, então o nome só serve de reserva e usa palavras exclusivas.
 const BY_NAME = [
+  [/proteicos/i, 'proteicos-a-z'],
   [/receitinhas/i, 'receitinhas-nanna'],
   [/receitas secretas/i, 'lp-receitas'],
 ];
 // Checkouts de upsell/downsell (id do checkout da Wiapy). Também detecta "upsell"/"downsell" no nome.
-const UPSELL_CHECKOUTS = [];
+const UPSELL_CHECKOUTS = ['6b1d00fc7f7f6397447ab85d']; // Upgrade para o Plano Completo — Proteicos de A a Z
 
 const cents = v => (v == null || v === '' || isNaN(v) ? null : Math.round(Number(v)) / 100); // Wiapy manda tudo em centavos
 const low = v => String(v || '').toLowerCase();
