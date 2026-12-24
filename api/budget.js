@@ -1,0 +1,89 @@
+// api/budget.js — mudar o orçamento diário das campanhas pela dashboard.
+//   POST {pin, get:[campaignId,...]}                 -> orçamento atual de cada campanha (CBO ou ABO)
+//   POST {pin, id, pct}                              -> muda o orçamento em pct% (de -50 a +50)
+//   POST {pin, id, set}                              -> define o orçamento diário em reais (só CBO, até ±50% do atual)
+// Variáveis de ambiente na Vercel:
+//   META_WRITE_TOKEN   token do usuário do sistema com ads_management (só para orçamento)
+//   BUDGET_PIN         PIN que a dashboard pede antes de mudar qualquer orçamento
+//   FIREBASE_SERVICE_ACCOUNT (já existe)
+// Toda mudança fica registrada na coleção "budget_log".
+const admin = require('firebase-admin');
+if (!admin.apps.length) {
+  const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+  sa.private_key = sa.private_key.replace(/\\n/g, '\n');
+  admin.initializeApp({ credential: admin.credential.cert(sa) });
+}
+const db = admin.firestore();
+const crypto = require('crypto');
+const V = 'v25.0';
+const MIN_CENTS = 600; // R$ 6,00 por dia, abaixo disso a Meta costuma recusar
+
+async function g(path, params = {}, method = 'GET') {
+  const tok = process.env.META_WRITE_TOKEN;
+  const url = `https://graph.facebook.com/${V}/${path}`;
+  const body = new URLSearchParams({ ...params, access_token: tok });
+  const r = method === 'GET' ? await fetch(url + '?' + body) : await fetch(url, { method: 'POST', body });
+  const j = await r.json();
+  if (j.error) throw new Error(j.error.error_user_msg || j.error.message || 'erro da Meta');
+  return j;
+}
+async function info(id) {
+  const c = await g(id, { fields: 'name,daily_budget,lifetime_budget,effective_status' });
+  if (c.daily_budget) return { id, name: c.name, status: c.effective_status, type: 'cbo', daily: Number(c.daily_budget) / 100 };
+  if (c.lifetime_budget) return { id, name: c.name, status: c.effective_status, type: 'lifetime', daily: null };
+  const a = await g(`${id}/adsets`, { fields: 'id,name,daily_budget,effective_status', limit: '100' });
+  const sets = (a.data || []).filter(x => x.daily_budget && ['ACTIVE', 'IN_PROCESS', 'WITH_ISSUES'].includes(x.effective_status));
+  return { id, name: c.name, status: c.effective_status, type: 'abo', daily: sets.reduce((s, x) => s + Number(x.daily_budget) / 100, 0), adsets: sets.map(x => ({ id: x.id, name: x.name, daily: Number(x.daily_budget) / 100 })) };
+}
+const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+module.exports = async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  if (req.method !== 'POST') return res.status(405).json({ erro: 'use POST' });
+  if (!process.env.META_WRITE_TOKEN || !process.env.BUDGET_PIN) return res.status(503).json({ erro: 'Controle de orçamento ainda não configurado na Vercel (META_WRITE_TOKEN e BUDGET_PIN).' });
+  try {
+    const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    // trava contra tentativa de adivinhar o PIN: 8 erros em 15 min bloqueia
+    const lockRef = db.doc('push_config/budget_lock'), lock = (await lockRef.get()).data() || {};
+    const recent = (lock.fails || []).filter(t => Date.now() - t < 15 * 6e4);
+    if (recent.length >= 8) return res.status(429).json({ erro: 'Muitas tentativas de PIN. Espere 15 minutos.' });
+    if (!same(String(b.pin || '').trim(), process.env.BUDGET_PIN)) { await lockRef.set({ fails: [...recent, Date.now()] }); return res.status(403).json({ erro: 'PIN errado' }); }
+
+    if (Array.isArray(b.get)) {
+      const ids = b.get.map(String).filter(x => /^\d{6,}$/.test(x)).slice(0, 25);
+      const out = {};
+      await Promise.all(ids.map(async id => { try { out[id] = await info(id) } catch (e) { out[id] = { id, erro: e.message } } }));
+      return res.json({ ok: true, budgets: out });
+    }
+
+    const id = String(b.id || '');
+    if (!/^\d{6,}$/.test(id)) return res.status(400).json({ erro: 'campanha inválida' });
+    const lastRef = db.doc('push_config/budget_last'), lastAt = ((await lastRef.get()).data() || {})[id] || 0;
+    if (Date.now() - lastAt < 60e3) return res.status(429).json({ erro: 'Espere 1 minuto entre mudanças na mesma campanha.' });
+    const cur = await info(id);
+    if (cur.type === 'lifetime') return res.status(400).json({ erro: 'Campanha com orçamento total (vitalício) — mude pelo Gerenciador.' });
+    let pct = b.pct != null ? Number(b.pct) : null;
+    if (b.set != null) {
+      if (cur.type !== 'cbo') return res.status(400).json({ erro: 'Valor exato só em campanha CBO. Use os botões de %.' });
+      pct = (Number(b.set) / cur.daily - 1) * 100;
+    }
+    if (!isFinite(pct) || pct === 0) return res.status(400).json({ erro: 'mudança inválida' });
+    if (pct > 50.01 || pct < -50.01) return res.status(400).json({ erro: 'Por segurança, no máximo ±50% por vez.' });
+    const f = 1 + pct / 100, changes = [];
+    if (cur.type === 'cbo') {
+      const to = Math.max(MIN_CENTS, Math.round(cur.daily * 100 * f));
+      await g(id, { daily_budget: String(to) }, 'POST');
+      changes.push({ id, from: cur.daily, to: to / 100 });
+    } else {
+      if (!cur.adsets.length) return res.status(400).json({ erro: 'Nenhum conjunto ativo com orçamento diário.' });
+      for (const s of cur.adsets) { const to = Math.max(MIN_CENTS, Math.round(s.daily * 100 * f)); await g(s.id, { daily_budget: String(to) }, 'POST'); changes.push({ id: s.id, name: s.name, from: s.daily, to: to / 100 }); }
+    }
+    await lastRef.set({ [id]: Date.now() }, { merge: true });
+    const after = await info(id);
+    await db.collection('budget_log').add({ at: Date.now(), campaign: id, name: cur.name, type: cur.type, from: cur.daily, to: after.daily, pct: Math.round(pct * 10) / 10, changes });
+    return res.json({ ok: true, from: cur.daily, to: after.daily, budget: after });
+  } catch (e) { return res.status(500).json({ erro: e.message }) }
+};
