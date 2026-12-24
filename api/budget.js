@@ -59,6 +59,35 @@ module.exports = async (req, res) => {
       return res.json({ ok: true, budgets: out });
     }
 
+    // base do dia: salvar os orçamentos atuais como base e voltar tudo pra base (ex.: 23:30)
+    if (b.action === 'getBase') { const d = (await db.doc('push_config/budget_base').get()).data() || {}; return res.json({ ok: true, at: d.at || null, base: d.base || {} }); }
+    if (b.action === 'saveBase') {
+      const ids = (b.ids || []).map(String).filter(x => /^\d{6,}$/.test(x)).slice(0, 25), base = {};
+      await Promise.all(ids.map(async id => { try { const c = await info(id); if (c.type === 'cbo') base[id] = { type: 'cbo', name: c.name, daily: c.daily }; else if (c.type === 'abo') base[id] = { type: 'abo', name: c.name, daily: c.daily, adsets: c.adsets.map(s => ({ id: s.id, daily: s.daily })) }; } catch (e) {} }));
+      const at = Date.now(); await db.doc('push_config/budget_base').set({ at, base });
+      await db.collection('budget_log').add({ at, action: 'saveBase', base });
+      return res.json({ ok: true, at, base });
+    }
+    if (b.action === 'reset') {
+      const d = (await db.doc('push_config/budget_base').get()).data() || {}, base = d.base || {}, out = [];
+      if (!Object.keys(base).length) return res.status(400).json({ erro: 'Nenhuma base salva ainda.' });
+      for (const [id, bs] of Object.entries(base)) {
+        try {
+          const cur = await info(id);
+          if (cur.type === 'cbo' && bs.type === 'cbo') {
+            const to = Math.max(MIN_CENTS, Math.round(bs.daily * 100));
+            if (Math.round(cur.daily * 100) !== to) { await g(id, { daily_budget: String(to) }, 'POST'); out.push({ id, name: cur.name, from: cur.daily, to: to / 100 }); }
+          } else if (cur.type === 'abo' && bs.type === 'abo') {
+            let ch = 0;
+            for (const s of bs.adsets) { const cs = cur.adsets.find(x => x.id === s.id); if (!cs) continue; const to = Math.max(MIN_CENTS, Math.round(s.daily * 100)); if (Math.round(cs.daily * 100) !== to) { await g(s.id, { daily_budget: String(to) }, 'POST'); ch++; } }
+            if (ch) out.push({ id, name: cur.name, from: cur.daily, to: bs.daily });
+          }
+        } catch (e) { out.push({ id, name: bs.name, erro: e.message }); }
+      }
+      await db.collection('budget_log').add({ at: Date.now(), action: 'reset', changes: out });
+      return res.json({ ok: true, changes: out });
+    }
+
     const id = String(b.id || '');
     if (!/^\d{6,}$/.test(id)) return res.status(400).json({ erro: 'campanha inválida' });
     const lastRef = db.doc('push_config/budget_last'), lastAt = ((await lastRef.get()).data() || {})[id] || 0;
