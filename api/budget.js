@@ -71,7 +71,7 @@ module.exports = async (req, res) => {
     if (b.action === 'reset') {
       const d = (await db.doc('push_config/budget_base').get()).data() || {}, base = d.base || {}, out = [];
       if (!Object.keys(base).length) return res.status(400).json({ erro: 'Nenhuma base salva ainda.' });
-      for (const [id, bs] of Object.entries(base)) {
+      for (const [id, bs] of Object.entries(base).filter(([k]) => !b.id || k === String(b.id))) {
         try {
           const cur = await info(id);
           if (cur.type === 'cbo' && bs.type === 'cbo') {
