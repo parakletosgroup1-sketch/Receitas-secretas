@@ -87,3 +87,5 @@ module.exports = async (req, res) => {
     return res.json({ ok: true, from: cur.daily, to: after.daily, budget: after });
   } catch (e) { return res.status(500).json({ erro: e.message }) }
 };
+
+// deploy: variaveis configuradas
