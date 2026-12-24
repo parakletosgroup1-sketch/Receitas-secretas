@@ -1,7 +1,7 @@
 // api/budget.js — mudar o orçamento diário das campanhas pela dashboard.
 //   POST {pin, get:[campaignId,...]}                 -> orçamento atual de cada campanha (CBO ou ABO)
-//   POST {pin, id, pct}                              -> muda o orçamento em pct% (de -50 a +50)
-//   POST {pin, id, set}                              -> define o orçamento diário em reais (só CBO, até ±50% do atual)
+//   POST {pin, id, pct}                              -> muda o orçamento em pct% (de -50 a +100)
+//   POST {pin, id, set}                              -> define o orçamento diário em reais (só CBO, de −50% a +100% do atual)
 // Variáveis de ambiente na Vercel:
 //   META_WRITE_TOKEN   token do usuário do sistema com ads_management (só para orçamento)
 //   BUDGET_PIN         PIN que a dashboard pede antes de mudar qualquer orçamento
@@ -71,7 +71,7 @@ module.exports = async (req, res) => {
       pct = (Number(b.set) / cur.daily - 1) * 100;
     }
     if (!isFinite(pct) || pct === 0) return res.status(400).json({ erro: 'mudança inválida' });
-    if (pct > 50.01 || pct < -50.01) return res.status(400).json({ erro: 'Por segurança, no máximo ±50% por vez.' });
+    if (pct > 100.01 || pct < -50.01) return res.status(400).json({ erro: 'Por segurança: no máximo +100% ou −50% por vez.' });
     const f = 1 + pct / 100, changes = [];
     if (cur.type === 'cbo') {
       const to = Math.max(MIN_CENTS, Math.round(cur.daily * 100 * f));
@@ -87,5 +87,3 @@ module.exports = async (req, res) => {
     return res.json({ ok: true, from: cur.daily, to: after.daily, budget: after });
   } catch (e) { return res.status(500).json({ erro: e.message }) }
 };
-
-// deploy: variaveis configuradas
