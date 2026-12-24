@@ -138,11 +138,11 @@ async function alerts({ accounts, rows, docs, today, yest }) {
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  // Sem senha: qualquer chamada só consegue pedir uma atualização (no máximo 1 a cada 4 min). Nada é devolvido além de um resumo.
+  // Sem senha: qualquer chamada só consegue pedir uma atualização (no máximo 1 a cada 2 min). Nada é devolvido além de um resumo.
   const forced = req.query.force && process.env.SYNC_KEY && req.query.k === process.env.SYNC_KEY;
   try {
     const st = db.doc('meta_sync/status'); const s = await st.get();
-    if (s.exists && Date.now() - (s.get('at') || 0) < 4 * 6e4 && !forced) return res.json({ skip: 'sincronizado há menos de 4 min' });
+    if (s.exists && Date.now() - (s.get('at') || 0) < 2 * 6e4 && !forced) return res.json({ skip: 'sincronizado há menos de 2 min' });
     await st.set({ at: Date.now() }, { merge: true });
 
     const today = dk(new Date()), yest = dk(new Date(Date.now() - 864e5));
