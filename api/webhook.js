@@ -17,7 +17,7 @@ const push = require('./_push'); // notificação de venda aprovada no celular
 // 2) senão, pelo id do checkout (preencha conforme for criando checkouts);
 // 3) senão, pelo nome do checkout/produto;
 // 4) se nada bater, cai na LP original.
-const PRODUCTS = ['lp-receitas', 'receitinhas-nanna', 'gostosuras-nanna', 'receitinhas-livres', 'proteicos-a-z'];
+const PRODUCTS = ['lp-receitas', 'receitinhas-nanna', 'gostosuras-nanna', 'receitinhas-livres', 'proteicos-a-z', 'merendinha-nanna'];
 const CHECKOUTS = {
   '6ae18a5c00e69ea828e7eb71': 'receitinhas-nanna', // +365 Receitinhas da Nanna — Premium com Cardápio (R$ 18)
   '6ae189ec00e69ea828e7e3c1': 'receitinhas-nanna', // Receitinhas da Nanna — +365 Receitas para Bebês (R$ 10)
@@ -30,15 +30,19 @@ const CHECKOUTS = {
   '6b1cf87d5cbcc60905078bff': 'proteicos-a-z',      // Proteicos de A a Z — Plano Básico (R$ 10)
   '6b1cf8495b68729a0c34d39f': 'proteicos-a-z',      // Proteicos de A a Z — Plano Completo (R$ 18)
   '6b1d00fc7f7f6397447ab85d': 'proteicos-a-z',      // Upgrade para o Plano Completo — Proteicos de A a Z (R$ 7,90)
+  '6b31fd4cc6d384fb90d8d1f7': 'merendinha-nanna',   // Merendinha da Nanna — Plano Básico (R$ 10)
+  '6b31fe3a6ef9ea1dfee52f2d': 'merendinha-nanna',   // Merendinha da Nanna — Plano Completo (R$ 18)
+  '6b31f8c65b076a48659f9c45': 'merendinha-nanna',   // Upsell Lanchinhos Secretos — Merendinha (R$ 17)
 };
 // Atenção: os dois produtos têm "Nanna" no nome, então o nome só serve de reserva e usa palavras exclusivas.
 const BY_NAME = [
+  [/merendinha/i, 'merendinha-nanna'],
   [/proteicos/i, 'proteicos-a-z'],
   [/receitinhas/i, 'receitinhas-nanna'],
   [/receitas secretas/i, 'lp-receitas'],
 ];
 // Checkouts de upsell/downsell (id do checkout da Wiapy). Também detecta "upsell"/"downsell" no nome.
-const UPSELL_CHECKOUTS = ['6b1d00fc7f7f6397447ab85d']; // Upgrade para o Plano Completo — Proteicos de A a Z
+const UPSELL_CHECKOUTS = ['6b1d00fc7f7f6397447ab85d', '6b31f8c65b076a48659f9c45']; // Upgrade para o Plano Completo — Proteicos de A a Z
 
 const cents = v => (v == null || v === '' || isNaN(v) ? null : Math.round(Number(v)) / 100); // Wiapy manda tudo em centavos
 const low = v => String(v || '').toLowerCase();
