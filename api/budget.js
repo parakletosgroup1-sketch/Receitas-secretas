@@ -35,6 +35,9 @@ async function info(id) {
   const sets = (a.data || []).filter(x => x.daily_budget && ['ACTIVE', 'IN_PROCESS', 'WITH_ISSUES'].includes(x.effective_status));
   return { id, name: c.name, status: c.effective_status, type: 'abo', daily: sets.reduce((s, x) => s + Number(x.daily_budget) / 100, 0), adsets: sets.map(x => ({ id: x.id, name: x.name, daily: Number(x.daily_budget) / 100 })) };
 }
+async function spendToday(id) { try { const r = await g(`${id}/insights`, { fields: 'spend', date_preset: 'today' }); return Number(((r.data || [])[0] || {}).spend || 0); } catch (e) { return null; } }
+async function freq7(id) { try { const r = await g(`${id}/insights`, { fields: 'frequency', date_preset: 'last_7d' }); return Number(((r.data || [])[0] || {}).frequency || 0) || null; } catch (e) { return null; } }
+const chgRef = () => db.doc('push_config/budget_chg'); // última mudança de orçamento por campanha (para o "desde a subida")
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
 module.exports = async (req, res) => {
@@ -55,12 +58,12 @@ module.exports = async (req, res) => {
     if (Array.isArray(b.get)) {
       const ids = b.get.map(String).filter(x => /^\d{6,}$/.test(x)).slice(0, 25);
       const out = {};
-      await Promise.all(ids.map(async id => { try { out[id] = await info(id) } catch (e) { out[id] = { id, erro: e.message } } }));
+      await Promise.all(ids.map(async id => { try { out[id] = await info(id); out[id].freq = await freq7(id) } catch (e) { out[id] = { id, erro: e.message } } }));
       return res.json({ ok: true, budgets: out });
     }
 
     // base do dia: salvar os orçamentos atuais como base e voltar tudo pra base (ex.: 23:30)
-    if (b.action === 'getBase') { const d = (await db.doc('push_config/budget_base').get()).data() || {}; return res.json({ ok: true, at: d.at || null, base: d.base || {} }); }
+    if (b.action === 'getBase') { const d = (await db.doc('push_config/budget_base').get()).data() || {}; const chg = (await chgRef().get()).data() || {}; return res.json({ ok: true, at: d.at || null, base: d.base || {}, chg }); }
     if (b.action === 'saveBase') {
       const ids = (b.ids || []).map(String).filter(x => /^\d{6,}$/.test(x)).slice(0, 25), base = {};
       await Promise.all(ids.map(async id => { try { const c = await info(id); if (c.type === 'cbo') base[id] = { type: 'cbo', name: c.name, daily: c.daily }; else if (c.type === 'abo') base[id] = { type: 'abo', name: c.name, daily: c.daily, adsets: c.adsets.map(s => ({ id: s.id, daily: s.daily })) }; } catch (e) {} }));
@@ -84,6 +87,7 @@ module.exports = async (req, res) => {
           }
         } catch (e) { out.push({ id, name: bs.name, erro: e.message }); }
       }
+      const rs = {}; out.filter(x => !x.erro).forEach(x => { rs[x.id] = { at: Date.now(), reset: true, to: x.to }; }); if (Object.keys(rs).length) await chgRef().set(rs, { merge: true });
       await db.collection('budget_log').add({ at: Date.now(), action: 'reset', changes: out });
       return res.json({ ok: true, changes: out });
     }
@@ -101,6 +105,7 @@ module.exports = async (req, res) => {
     }
     if (!isFinite(pct) || pct === 0) return res.status(400).json({ erro: 'mudança inválida' });
     if (pct > 100.01 || pct < -50.01) return res.status(400).json({ erro: 'Por segurança: no máximo +100% ou −50% por vez.' });
+    const spendAt = await spendToday(id);
     const f = 1 + pct / 100, changes = [];
     if (cur.type === 'cbo') {
       const to = Math.max(MIN_CENTS, Math.round(cur.daily * 100 * f));
@@ -112,6 +117,7 @@ module.exports = async (req, res) => {
     }
     await lastRef.set({ [id]: Date.now() }, { merge: true });
     const after = await info(id);
+    await chgRef().set({ [id]: { at: Date.now(), from: cur.daily, to: after.daily, spendAt, reset: false } }, { merge: true });
     await db.collection('budget_log').add({ at: Date.now(), campaign: id, name: cur.name, type: cur.type, from: cur.daily, to: after.daily, pct: Math.round(pct * 10) / 10, changes });
     return res.json({ ok: true, from: cur.daily, to: after.daily, budget: after });
   } catch (e) { return res.status(500).json({ erro: e.message }) }
