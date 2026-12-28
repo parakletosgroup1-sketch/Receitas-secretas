@@ -1,0 +1,6 @@
+{
+  "crons": [
+    { "path": "/api/budget-watch", "schedule": "*/15 0-2,12-23 * * *" },
+    { "path": "/api/budget-watch?type=night", "schedule": "20 2 * * *" }
+  ]
+}
