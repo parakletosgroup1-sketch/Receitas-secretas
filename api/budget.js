@@ -107,7 +107,7 @@ module.exports = async (req, res) => {
       const ad = String(b.ad || '');
       if (!/^\d{6,}$/.test(ad)) return res.status(400).json({ erro: 'anúncio inválido' });
       const a = await g(ad, { fields: 'name,status,campaign{name},adset{id,name,daily_budget,status}' });
-      if (!isTest(a.campaign && a.campaign.name)) return res.status(403).json({ erro: 'Só funciona em campanha com TESTE ou ABO no nome.' });
+      if (!isTest(a.campaign && a.campaign.name)) return res.status(400).json({ erro: 'Só funciona em campanha com TESTE ou ABO no nome.' });
       const s = a.adset || {}, key = b.action === 'adStatus' ? 'ad_' + ad : 'as_' + s.id;
       const lastRef = db.doc('push_config/budget_last'), lastAt = ((await lastRef.get()).data() || {})[key] || 0;
       if (Date.now() - lastAt < 30e3) return res.status(429).json({ erro: 'Espere 30 segundos entre mudanças no mesmo anúncio.' });
