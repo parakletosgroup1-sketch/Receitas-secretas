@@ -1,6 +1,7 @@
 // api/budget.js — mudar o orçamento diário das campanhas pela dashboard.
 //   POST {pin, get:[campaignId,...]}                 -> orçamento atual de cada campanha (CBO ou ABO)
 //   POST {pin, id, pct}                              -> muda o orçamento em pct% (de -50 a +100)
+//   POST {pin, action:'testAds'|'adStatus'|'adsetPct', ...} -> painel de teste ABO (só campanhas TESTE/ABO)
 //   POST {pin, id, set}                              -> define o orçamento diário em reais (só CBO, de −50% a +100% do atual)
 // Variáveis de ambiente na Vercel:
 //   META_WRITE_TOKEN   token do usuário do sistema com ads_management (só para orçamento)
@@ -90,6 +91,42 @@ module.exports = async (req, res) => {
       const rs = {}; out.filter(x => !x.erro).forEach(x => { rs[x.id] = { at: Date.now(), reset: true, to: x.to }; }); if (Object.keys(rs).length) await chgRef().set(rs, { merge: true });
       await db.collection('budget_log').add({ at: Date.now(), action: 'reset', changes: out });
       return res.json({ ok: true, changes: out });
+    }
+
+    // painel de teste (ABO): orçamento do conjunto e pausar/ativar anúncio — só em campanhas com TESTE ou ABO no nome
+    const isTest = n => /TESTE|\bABO\b/i.test(n || '');
+    if (b.action === 'testAds') {
+      const ids = (b.ads || []).map(String).filter(x => /^\d{6,}$/.test(x)).slice(0, 50), out = {};
+      if (ids.length) {
+        const r = await g('', { ids: ids.join(','), fields: 'status,effective_status,campaign{name},adset{id,daily_budget,status}' });
+        for (const [k, a] of Object.entries(r)) { if (!a || !isTest(a.campaign && a.campaign.name)) continue; const s = a.adset || {}; out[k] = { status: a.status, eff: a.effective_status, adset: s.id || null, daily: s.daily_budget ? Number(s.daily_budget) / 100 : null, adsetStatus: s.status || null }; }
+      }
+      return res.json({ ok: true, ads: out });
+    }
+    if (b.action === 'adStatus' || b.action === 'adsetPct') {
+      const ad = String(b.ad || '');
+      if (!/^\d{6,}$/.test(ad)) return res.status(400).json({ erro: 'anúncio inválido' });
+      const a = await g(ad, { fields: 'name,status,campaign{name},adset{id,name,daily_budget,status}' });
+      if (!isTest(a.campaign && a.campaign.name)) return res.status(403).json({ erro: 'Só funciona em campanha com TESTE ou ABO no nome.' });
+      const s = a.adset || {}, key = b.action === 'adStatus' ? 'ad_' + ad : 'as_' + s.id;
+      const lastRef = db.doc('push_config/budget_last'), lastAt = ((await lastRef.get()).data() || {})[key] || 0;
+      if (Date.now() - lastAt < 30e3) return res.status(429).json({ erro: 'Espere 30 segundos entre mudanças no mesmo anúncio.' });
+      if (b.action === 'adStatus') {
+        const to = b.status === 'ACTIVE' ? 'ACTIVE' : b.status === 'PAUSED' ? 'PAUSED' : null;
+        if (!to) return res.status(400).json({ erro: 'status inválido' });
+        await g(ad, { status: to }, 'POST');
+        await lastRef.set({ [key]: Date.now() }, { merge: true });
+        await db.collection('budget_log').add({ at: Date.now(), action: 'adStatus', ad, name: a.name, campaign: a.campaign.name, from: a.status, to });
+        return res.json({ ok: true, status: to });
+      }
+      if (!s.daily_budget) return res.status(400).json({ erro: 'Esse conjunto não tem orçamento próprio (o orçamento está na campanha).' });
+      const pct = Number(b.pct);
+      if (!isFinite(pct) || pct === 0 || pct > 100.01 || pct < -50.01) return res.status(400).json({ erro: 'Por segurança: no máximo +100% ou −50% por vez.' });
+      const from = Number(s.daily_budget), to = Math.max(MIN_CENTS, Math.round(from * (1 + pct / 100)));
+      await g(s.id, { daily_budget: String(to) }, 'POST');
+      await lastRef.set({ [key]: Date.now() }, { merge: true });
+      await db.collection('budget_log').add({ at: Date.now(), action: 'adsetPct', ad, adset: s.id, name: a.name, campaign: a.campaign.name, from: from / 100, to: to / 100, pct });
+      return res.json({ ok: true, adset: s.id, from: from / 100, to: to / 100 });
     }
 
     const id = String(b.id || '');
