@@ -98,8 +98,7 @@ module.exports = async (req, res) => {
     if (b.action === 'testAds') {
       const ids = (b.ads || []).map(String).filter(x => /^\d{6,}$/.test(x)).slice(0, 50), out = {};
       if (ids.length) {
-        const r = await g('', { ids: ids.join(','), fields: 'status,effective_status,campaign{name},adset{id,daily_budget,status}' });
-        for (const [k, a] of Object.entries(r)) { if (!a || !isTest(a.campaign && a.campaign.name)) continue; const s = a.adset || {}; out[k] = { status: a.status, eff: a.effective_status, adset: s.id || null, daily: s.daily_budget ? Number(s.daily_budget) / 100 : null, adsetStatus: s.status || null }; }
+        await Promise.all(ids.map(async k => { try { const a = await g(k, { fields: 'status,effective_status,campaign{name},adset{id,daily_budget,status}' }); if (!a || !isTest(a.campaign && a.campaign.name)) return; const s = a.adset || {}; out[k] = { status: a.status, eff: a.effective_status, adset: s.id || null, daily: s.daily_budget ? Number(s.daily_budget) / 100 : null, adsetStatus: s.status || null }; } catch (e) {} }));
       }
       return res.json({ ok: true, ads: out });
     }
